@@ -1,0 +1,43 @@
+#!/usr/bin/env sh
+set -eu
+APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PROPERTIES="$APP_HOME/gradle/wrapper/gradle-wrapper.properties"
+
+if [ ! -f "$PROPERTIES" ]; then
+  echo "Missing Gradle wrapper properties: $PROPERTIES" >&2
+  exit 1
+fi
+
+DISTRIBUTION_URL=$(sed -n 's/^distributionUrl=//p' "$PROPERTIES" | sed 's/\\:/:/g')
+GRADLE_VERSION=$(printf '%s' "$DISTRIBUTION_URL" | sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p')
+if [ -z "$GRADLE_VERSION" ]; then
+  echo "Could not read Gradle version from $PROPERTIES" >&2
+  exit 1
+fi
+
+GRADLE_BASE="${GRADLE_USER_HOME:-$HOME/.gradle}/alsafa-gradle"
+GRADLE_HOME="$GRADLE_BASE/gradle-$GRADLE_VERSION"
+GRADLE_BIN="$GRADLE_HOME/bin/gradle"
+ZIP="$GRADLE_BASE/gradle-$GRADLE_VERSION-bin.zip"
+
+if [ ! -x "$GRADLE_BIN" ]; then
+  mkdir -p "$GRADLE_BASE"
+  echo "Downloading Gradle $GRADLE_VERSION..."
+  rm -f "$ZIP"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 --retry-delay 2 "$DISTRIBUTION_URL" -o "$ZIP"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -O "$ZIP" "$DISTRIBUTION_URL"
+  else
+    echo "curl or wget is required to download Gradle." >&2
+    exit 1
+  fi
+  command -v unzip >/dev/null 2>&1 || { echo "unzip is required." >&2; exit 1; }
+  unzip -q -o "$ZIP" -d "$GRADLE_BASE"
+fi
+
+if [ ! -x "$GRADLE_BIN" ]; then
+  echo "Gradle $GRADLE_VERSION could not be installed correctly." >&2
+  exit 1
+fi
+exec "$GRADLE_BIN" -p "$APP_HOME" "$@"
